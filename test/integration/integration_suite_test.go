@@ -3,9 +3,12 @@ package integration
 import (
 	"context"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -16,8 +19,9 @@ import (
 )
 
 var (
-	k8sClient client.Client
-	mgrClient client.Client
+	k8sClient             client.Client
+	mgrClient             client.Client
+	mcpDiscoveryNamespace = "mcp-discovery-integration"
 )
 
 func TestIntegration(t *testing.T) {
@@ -25,9 +29,18 @@ func TestIntegration(t *testing.T) {
 
 	var cfg *rest.Config
 	k8sClient, cfg = utils.StartEnvtest(t)
-
+	if err := k8sClient.Create(context.Background(), &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: mcpDiscoveryNamespace},
+	}); err != nil {
+		t.Fatalf("create MCP discovery namespace: %v", err)
+	}
+	cacheOptions, err := controller.MCPDiscoveryCacheOptions([]string{mcpDiscoveryNamespace})
+	if err != nil {
+		t.Fatalf("create MCP discovery cache options: %v", err)
+	}
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme:  utils.NewScheme(t),
+		Cache:   cacheOptions,
 		Metrics: metricsserver.Options{BindAddress: "0"},
 	})
 	if err != nil {
@@ -60,6 +73,17 @@ func TestIntegration(t *testing.T) {
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		t.Fatalf("setup aigateway reconciler: %v", err)
+	}
+
+	if err := (&controller.MCPDiscoveryReconciler{
+		Client:     mgr.GetClient(),
+		Scheme:     mgr.GetScheme(),
+		Interval:   200 * time.Millisecond,
+		CatalogDir: "/rendered",
+		Namespaces: []string{mcpDiscoveryNamespace},
+		Recorder:   mgr.GetEventRecorder("mcp-discovery"),
+	}).SetupWithManager(mgr); err != nil {
+		t.Fatalf("setup MCP discovery reconciler: %v", err)
 	}
 
 	go func() {

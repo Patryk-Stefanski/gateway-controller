@@ -1,0 +1,97 @@
+# uses the existing mcp-poc servers, Keycloak, policy and TLS Secret
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gateway-controller-mcp-discovery-configmap-rolebinding
+  namespace: mcp-poc
+subjects:
+  - kind: ServiceAccount
+    name: gateway-controller-controller-manager
+    namespace: gateway-controller-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: gateway-controller-mcp-discovery-configmap-role
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-discovery
+  namespace: mcp-poc
+  annotations:
+    mcp.praxis.io/output-configmap: mcp-rendered
+data:
+  servers.yaml: |
+    listener:
+      address: 0.0.0.0:8080
+      path: /mcp
+    policy:
+      configPath: /policy/policy.yaml
+      allowPrivateIdp: true
+    allowPrivateEndpoints: true
+    servers:
+      - name: alpha
+        url: http://alpha.mcp-poc.svc.cluster.local:3001/mcp
+        prefix: alpha_
+      - name: beta
+        url: http://beta.mcp-poc.svc.cluster.local:3002/mcp
+        prefix: beta_
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-mcp
+  namespace: mcp-poc
+spec:
+  selector:
+    matchLabels:
+      app: praxis-mcp
+  template:
+    metadata:
+      labels:
+        app: praxis-mcp
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: praxis
+          image: localhost/praxis-ai-mcp-poc:poc
+          imagePullPolicy: Never
+          args: [-c, /rendered/praxis.yaml]
+          env:
+            - name: SSL_CERT_FILE
+              value: /keycloak-ca/ca.crt
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: rendered
+              mountPath: /rendered
+              readOnly: true
+            - name: policy
+              mountPath: /policy
+              readOnly: true
+            - name: keycloak-ca
+              mountPath: /keycloak-ca
+              readOnly: true
+      volumes:
+        - name: rendered
+          configMap:
+            name: mcp-rendered
+        - name: policy
+          configMap:
+            name: mcp-policy
+        - name: keycloak-ca
+          secret:
+            secretName: keycloak-tls
+            items:
+              - key: ca.crt
+                path: ca.crt

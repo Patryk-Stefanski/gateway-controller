@@ -1,0 +1,15 @@
+# Example mcp-discovery input: two local MCP 2026-07-28 servers behind one endpoint.
+listener:
+  address: 127.0.0.1:8080
+  path: /mcp
+policy:
+  configPath: hack/mcp-discovery/policy.yaml # relative to where Praxis runs
+  allowPrivateIdp: true # Keycloak on loopback
+allowPrivateEndpoints: true # local backends on loopback
+servers:
+  - name: alpha
+    url: http://127.0.0.1:3001/mcp
+    prefix: alpha_
+  - name: beta
+    url: http://127.0.0.1:3002/mcp
+    prefix: beta_
